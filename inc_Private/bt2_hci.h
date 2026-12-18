@@ -39,6 +39,7 @@ enum BTHCIResult BT2_RunVisible( const struct BTHCITransport *transport, const s
 
 // BR packet types use inclusion bits. EDR packet types use exclusion bits.
 #define BT_ACL_PACKETS_DM1 0x330e
+#define BT_ACL_PACKETS_EDR 0x3306 // Reserved before Bluetooth 2.0 (HCI version 3).
 #define BT_ACL_PACKETS_AUDIO 0xcc18
 
 enum BTHCIResult BT2_OpenClassicLink( const struct BTHCITransport *transport, const struct BTPairRequest *pair,

@@ -22,6 +22,7 @@ BT2_CheckHIDConnection ( struct BTL2CAPLink * link, struct BTHCIError * error )
 	uint8_t	 event[HCI_EVENT_MAX];
 	uint32_t length;
 	uint32_t reads;
+	uint32_t timeouts;
 
 	transport	  = &link->Transport->HCI;
 	error->Opcode = 0x0c36; // Read Link Supervision Timeout.
@@ -32,6 +33,7 @@ BT2_CheckHIDConnection ( struct BTL2CAPLink * link, struct BTHCIError * error )
 	command[3]	  = link->Handle & 0xff;
 	command[4]	  = link->Handle >> 8;
 	reads		  = 64;
+	timeouts	  = 0;
 
 	error->TransportError = transport->StartCommand ( transport->Context, command, sizeof ( command ) );
 
@@ -46,6 +48,14 @@ BT2_CheckHIDConnection ( struct BTL2CAPLink * link, struct BTHCIError * error )
 
 		if ( result != BT_HCI_OK )
 		{
+			// A USB poll can time out before the reply comes in: one such
+			// timeout must not end the HID session.
+			if ( ( result == BT_HCI_READ_ERROR ) && ( error->TransportError == BT_HCI_TRANSPORT_TIMEOUT ) && ( ! length )
+				 && ( ++timeouts < 4 ) )
+			{
+				continue;
+			}
+
 			return ( result );
 		}
 

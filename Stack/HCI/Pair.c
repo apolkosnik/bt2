@@ -22,6 +22,8 @@
 #define HCI_AUTHENTICATION_REQUESTED	  0x0411
 #define HCI_SET_CONNECTION_ENCRYPTION	  0x0413
 
+#define HCI_READ_LOCAL_VERSION			  0x1001
+
 #define HCI_IO_CAPABILITY_REPLY         0x042b
 #define HCI_CONFIRMATION_REPLY          0x042c
 #define HCI_CONFIRMATION_NEGATIVE_REPLY 0x042d
@@ -467,6 +469,28 @@ WaitPairEvent ( const struct BTHCITransport * transport, const struct BTPairRequ
 
 // --
 
+static uint16_t
+ControllerPacketTypes ( const struct BTHCITransport * transport, uint16_t packetTypes )
+{
+	struct BTHCIError versionError;
+	enum BTHCIResult  result;
+
+	uint8_t version[9];
+
+	result = BT_HCICommand ( transport, HCI_READ_LOCAL_VERSION, version, sizeof ( version ), &versionError );
+
+	// A Bluetooth 1.2 controller refuses Create Connection with status 0x12
+	// when the EDR exclusion bits, reserved there, are set.
+	if ( ( result == BT_HCI_OK ) && ( version[1] < 3 ) )
+	{
+		packetTypes = (uint16_t)( packetTypes & ~BT_ACL_PACKETS_EDR );
+	}
+
+	return ( packetTypes );
+}
+
+// --
+
 enum BTHCIResult
 BT2_OpenClassicLink ( const struct BTHCITransport * transport, const struct BTPairRequest * pair, struct BTPairKeys * keys,
 					  uint16_t packetTypes, uint16_t * handle, struct BTHCIError * error )
@@ -485,6 +509,8 @@ BT2_OpenClassicLink ( const struct BTHCITransport * transport, const struct BTPa
 			return ( result );
 		}
 	}
+
+	packetTypes = ControllerPacketTypes ( transport, packetTypes );
 
 	for ( byte = 0; byte < sizeof ( pair->Address ); byte++ )
 	{
