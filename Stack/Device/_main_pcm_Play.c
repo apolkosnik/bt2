@@ -34,6 +34,7 @@ _main_pcm_Play ( struct Bluetooth2IFace * self, const struct BTACLTransport * tr
 
 	source.Ended = FALSE;
 	source.RequireBond = FALSE;
+	source.Poll = NULL;
 	source.Sent = NULL;
 
 	return ( PlayAudioSource ( (PTR)self->Data.LibBase, transport, &source, error ) );

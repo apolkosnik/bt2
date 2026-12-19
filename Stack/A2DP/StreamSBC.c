@@ -279,6 +279,14 @@ BT2_StreamSBC ( struct BTAVDTPSession * session, struct BTHCIError * error )
 
 		source->Request->FramesSent += inputSamples;
 
+		// Answer what the sink sent meanwhile, such as its buttons.
+		result = BT2_PollL2CAP ( session->Link, error );
+
+		if ( ( result != BT_HCI_OK ) && ( result != BT_ACL_READ_ERROR ) )
+		{
+			return ( result );
+		}
+
 		if ( source->Sent )
 		{
 			source->Sent ( source->File, source->Request->FramesSent );

@@ -47,6 +47,7 @@ PlayAudioFile ( struct Bluetooth2Base * base, const struct BTACLTransport * tran
 	source.Request = audio;
 	source.Ended   = FALSE;
 	source.RequireBond = FALSE;
+	source.Poll = NULL;
 	source.Sent    = NULL;
 
 	result = BT2_ReadWave ( &source );

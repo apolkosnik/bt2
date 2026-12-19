@@ -96,7 +96,8 @@ BT2_AudioRoutePlayController ( struct Bluetooth2AudioIFace * self, const uint8_t
 // --
 
 enum BTHCIResult
-BT2_AudioRoutePlay ( struct Bluetooth2AudioIFace * self, const struct BTACLTransport * transport,
+BT2_AudioRoutePlayPolled ( struct Bluetooth2AudioIFace * self, const struct BTACLTransport * transport,
+	int32_t ( *poll ) ( void * context, const uint8_t ** data, uint32_t * length ),
 	struct BTAudioRoute * route, struct BTHCIError * error )
 {
 	struct BTAudioSource source;
@@ -115,9 +116,19 @@ BT2_AudioRoutePlay ( struct Bluetooth2AudioIFace * self, const struct BTACLTrans
 	source.Channels = 2;
 	source.Live = TRUE;
 	source.RequireBond = TRUE;
+	source.Poll = poll;
 	source.Sent = route->Sent;
 
 	return ( PlayAudioSource ( (PTR)self->Data.LibBase, transport, &source, error ) );
+}
+
+// --
+
+enum BTHCIResult
+BT2_AudioRoutePlay ( struct Bluetooth2AudioIFace * self, const struct BTACLTransport * transport,
+	struct BTAudioRoute * route, struct BTHCIError * error )
+{
+	return ( BT2_AudioRoutePlayPolled ( self, transport, NULL, route, error ) );
 }
 
 // --

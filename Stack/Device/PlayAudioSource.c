@@ -9,6 +9,9 @@
 // --
 
 #include <proto/timer.h>
+#include <devices/input.h>
+#include <devices/inputevent.h>
+#include <libraries/keymap.h>
 #include "bt2_device.h"
 #include "bt2_a2dp.h"
 
@@ -25,6 +28,26 @@ struct BTAudioClock
 	U32						LatePackets;
 	U32						Started;
 };
+
+// The sink's AVRCP buttons, as the media keys of a multimedia keyboard.
+struct BTAudioKeys
+{
+	struct Bluetooth2Base * Base;
+	struct MsgPort *		Port;
+	struct IOStdReq *		Request;
+	S32						Opened;
+};
+
+// --
+
+#define AVRCP_VOLUME_UP	   0x41
+#define AVRCP_VOLUME_DOWN  0x42
+#define AVRCP_MUTE		   0x43
+#define AVRCP_PLAY		   0x44
+#define AVRCP_STOP		   0x45
+#define AVRCP_PAUSE		   0x46
+#define AVRCP_FORWARD	   0x4b
+#define AVRCP_BACKWARD	   0x4c
 
 // --
 
@@ -126,11 +149,119 @@ PaceAudio ( PTR context, uint32_t microseconds )
 
 // --
 
+static int
+AudioKey ( PTR context, uint8_t operation, int pressed )
+{
+	struct BTAudioKeys * keys;
+	struct InputEvent	 event;
+	UWORD				 code;
+
+	keys = context;
+
+	switch ( operation )
+	{
+		case AVRCP_PLAY:
+		case AVRCP_PAUSE:
+		{
+			code = RAWKEY_MEDIA_PLAY_PAUSE;
+			break;
+		}
+
+		case AVRCP_STOP:
+		{
+			code = RAWKEY_MEDIA_STOP;
+			break;
+		}
+
+		case AVRCP_FORWARD:
+		{
+			code = RAWKEY_MEDIA_NEXT_TRACK;
+			break;
+		}
+
+		case AVRCP_BACKWARD:
+		{
+			code = RAWKEY_MEDIA_PREV_TRACK;
+			break;
+		}
+
+		default:
+		{
+			keys->Base->Exec->DebugPrintF ( "Bluetooth2 AVRCP: button $%02lx %s, not handled.\n", (U32)operation,
+				pressed ? "pressed" : "released" );
+
+			return ( FALSE );
+		}
+	}
+
+	// Opened on the first button, on the controller task that runs the stream.
+	if ( ! keys->Opened )
+	{
+		keys->Opened = -1;
+		keys->Port	 = keys->Base->Exec->AllocSysObjectTags ( ASOT_PORT, TAG_END );
+
+		if ( keys->Port )
+		{
+			keys->Request = keys->Base->Exec->AllocSysObjectTags ( ASOT_IOREQUEST, ASOIOR_Size, sizeof ( *keys->Request ),
+																   ASOIOR_ReplyPort, keys->Port, TAG_END );
+		}
+
+		if ( ( keys->Request ) && ( ! keys->Base->Exec->OpenDevice ( "input.device", 0, (PTR)keys->Request, 0 ) ) )
+		{
+			keys->Opened = 1;
+		}
+	}
+
+	if ( keys->Opened < 0 )
+	{
+		return ( FALSE );
+	}
+
+	event = (struct InputEvent){ 0 };
+	event.ie_Class = IECLASS_RAWKEY;
+	event.ie_Code  = code | ( pressed ? 0 : IECODE_UP_PREFIX );
+
+	keys->Request->io_Command = IND_ADDEVENT;
+	keys->Request->io_Data	  = &event;
+	keys->Request->io_Length  = sizeof ( event );
+
+	keys->Base->Exec->DoIO ( (PTR)keys->Request );
+
+	keys->Base->Exec->DebugPrintF ( "Bluetooth2 AVRCP: button $%02lx %s, key $%02lx.\n", (U32)operation,
+		pressed ? "pressed" : "released", (U32)code );
+
+	return ( TRUE );
+}
+
+// --
+
+static void
+CloseAudioKeys ( struct BTAudioKeys * keys )
+{
+	if ( keys->Opened > 0 )
+	{
+		keys->Base->Exec->CloseDevice ( (PTR)keys->Request );
+	}
+
+	if ( keys->Request )
+	{
+		keys->Base->Exec->FreeSysObject ( ASOT_IOREQUEST, keys->Request );
+	}
+
+	if ( keys->Port )
+	{
+		keys->Base->Exec->FreeSysObject ( ASOT_PORT, keys->Port );
+	}
+}
+
+// --
+
 enum BTHCIResult
 PlayAudioSource ( struct Bluetooth2Base * base, const struct BTACLTransport * transport, struct BTAudioSource * source,
 				  struct BTHCIError * error )
 {
 	struct BTAudioClock		 clock;
+	struct BTAudioKeys		 keys;
 	struct BTAudioPlayback * audio;
 	enum BTHCIResult		 result;
 
@@ -151,6 +282,13 @@ PlayAudioSource ( struct Bluetooth2Base * base, const struct BTACLTransport * tr
 	source->Clock	  = &clock;
 	source->Pace	  = PaceAudio;
 	source->Now	  = AudioTime;
+
+	keys.Base	  = base;
+	keys.Port	  = NULL;
+	keys.Request  = NULL;
+	keys.Opened	  = 0;
+	source->Keys  = &keys;
+	source->Key	  = AudioKey;
 
 	result = OpenDeadline ( base, &clock.Timer, 0 );
 
@@ -202,6 +340,7 @@ PlayAudioSource ( struct Bluetooth2Base * base, const struct BTACLTransport * tr
 	}
 
 	CloseDeadline ( base, &clock.Timer );
+	CloseAudioKeys ( &keys );
 
 	return ( result );
 }

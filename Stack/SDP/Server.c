@@ -15,7 +15,8 @@
 
 // An audio sink often looks up the source's A2DP record before it answers
 // AVDTP commands. This answers the peer's queries on the incoming SDP
-// channel of an outgoing audio link with one A2DP Source record.
+// channel of an outgoing audio link with an A2DP Source record and, when
+// the link takes AVRCP commands, an AVRCP Target record.
 
 #define SDP_ERROR_RESPONSE				 0x01
 #define SDP_SERVICE_SEARCH_REQUEST		 0x02
@@ -31,7 +32,6 @@
 #define SDP_INVALID_PDU_SIZE	 0x0004
 #define SDP_INVALID_CONTINUATION 0x0005
 
-#define SDP_RECORD_HANDLE 0x00010000U
 #define SDP_MAX_RANGES	  16
 #define SDP_MAX_UUIDS	  12
 
@@ -54,7 +54,7 @@ static const uint8_t BrowseGroups[]		= { 0x35, 0x03, 0x19, 0x10, 0x02 };
 static const uint8_t Profiles[]			= { 0x35, 0x08, 0x35, 0x06, 0x19, 0x11, 0x0d, 0x09, 0x01, 0x03 };
 static const uint8_t SupportedFeatures[] = { 0x09, 0x00, 0x01 }; // Player.
 
-static const struct SDPAttribute Record[] =
+static const struct SDPAttribute AudioSource[] =
 {
 	{ 0x0000, sizeof ( RecordHandle ), RecordHandle },
 	{ 0x0001, sizeof ( ServiceClasses ), ServiceClasses },
@@ -64,8 +64,51 @@ static const struct SDPAttribute Record[] =
 	{ 0x0311, sizeof ( SupportedFeatures ), SupportedFeatures },
 };
 
-// Every UUID the record contains: a search pattern matches when it names only these.
-static const uint32_t RecordUUIDs[] = { 0x110a, 0x0100, 0x0019, 0x1002, 0x110d };
+// Every UUID the record contains.
+static const uint32_t AudioSourceUUIDs[] = { 0x110a, 0x0100, 0x0019, 0x1002, 0x110d };
+
+// AVRCP 1.0 Target over AVCTP 1.0 on PSM 0x17, category 1 (player).
+static const uint8_t TargetHandle[]	   = { 0x0a, 0x00, 0x01, 0x00, 0x01 };
+static const uint8_t TargetClasses[]   = { 0x35, 0x03, 0x19, 0x11, 0x0c }; // A/V Remote Control Target.
+static const uint8_t TargetProtocols[] = { 0x35, 0x10, 0x35, 0x06, 0x19, 0x01, 0x00, 0x09, 0x00, 0x17,
+										   0x35, 0x06, 0x19, 0x00, 0x17, 0x09, 0x01, 0x00 };
+static const uint8_t TargetProfiles[]  = { 0x35, 0x08, 0x35, 0x06, 0x19, 0x11, 0x0e, 0x09, 0x01, 0x00 };
+
+static const struct SDPAttribute RemoteTarget[] =
+{
+	{ 0x0000, sizeof ( TargetHandle ), TargetHandle },
+	{ 0x0001, sizeof ( TargetClasses ), TargetClasses },
+	{ 0x0004, sizeof ( TargetProtocols ), TargetProtocols },
+	{ 0x0005, sizeof ( BrowseGroups ), BrowseGroups },
+	{ 0x0009, sizeof ( TargetProfiles ), TargetProfiles },
+	{ 0x0311, sizeof ( SupportedFeatures ), SupportedFeatures },
+};
+
+static const uint32_t RemoteTargetUUIDs[] = { 0x110c, 0x0100, 0x0017, 0x1002, 0x110e };
+
+struct SDPRecord
+{
+	uint32_t					 Handle;
+	const struct SDPAttribute *	 Attributes;
+	uint32_t					 AttributeCount;
+	const uint32_t *			 UUIDs;
+	uint32_t					 UUIDCount;
+};
+
+#define COUNT(array) ( sizeof ( array ) / sizeof ( ( array )[0] ) )
+
+static const struct SDPRecord Records[] =
+{
+	{ 0x00010000U, AudioSource, COUNT ( AudioSource ), AudioSourceUUIDs, COUNT ( AudioSourceUUIDs ) },
+	{ 0x00010001U, RemoteTarget, COUNT ( RemoteTarget ), RemoteTargetUUIDs, COUNT ( RemoteTargetUUIDs ) },
+};
+
+// The records this link offers: the AVRCP one only when it takes AVRCP commands.
+static uint32_t
+RecordCount ( const struct BTL2CAPLink * link )
+{
+	return ( link->ServeAVCTP ? 2 : 1 );
+}
 
 static const uint8_t BaseUUID[12] = { 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfb };
 
@@ -128,19 +171,17 @@ ReadElement ( const uint8_t * data, uint32_t remaining, uint8_t * type, uint32_t
 
 // --
 
-// Reads a sequence of UUIDs. Sets *match when every UUID is in the record.
+// Reads a search pattern: a sequence of UUIDs, as 32-bit values.
 static int
-ReadPattern ( const uint8_t * data, uint32_t remaining, uint32_t * used, int * match )
+ReadPattern ( const uint8_t * data, uint32_t remaining, uint32_t * used, uint32_t * uuids, uint32_t * count )
 {
 	const uint8_t * item;
 	uint32_t		header;
 	uint32_t		length;
 	uint32_t		left;
 	uint32_t		uuid;
-	uint32_t		count;
 	uint32_t		index;
 	uint8_t			type;
-	int				found;
 
 	if ( ( ! ReadElement ( data, remaining, &type, &header, &length ) ) || ( type != 6 ) )
 	{
@@ -148,10 +189,9 @@ ReadPattern ( const uint8_t * data, uint32_t remaining, uint32_t * used, int * m
 	}
 
 	*used  = header + length;
-	*match = 1;
 	item   = data + header;
 	left   = length;
-	count  = 0;
+	*count = 0;
 
 	while ( left )
 	{
@@ -185,11 +225,36 @@ ReadPattern ( const uint8_t * data, uint32_t remaining, uint32_t * used, int * m
 			return ( 0 );
 		}
 
+		if ( *count >= SDP_MAX_UUIDS )
+		{
+			return ( 0 );
+		}
+
+		uuids[( *count )++] = uuid;
+		item += header + length;
+		left -= header + length;
+	}
+
+	return ( *count != 0 );
+}
+
+// --
+
+// A record matches a search pattern when it contains every UUID the pattern names.
+static int
+Matches ( const struct SDPRecord * record, const uint32_t * uuids, uint32_t count )
+{
+	uint32_t pattern;
+	uint32_t index;
+	int		 found;
+
+	for ( pattern = 0; pattern < count; pattern++ )
+	{
 		found = 0;
 
-		for ( index = 0; index < sizeof ( RecordUUIDs ) / sizeof ( RecordUUIDs[0] ); index++ )
+		for ( index = 0; index < record->UUIDCount; index++ )
 		{
-			if ( RecordUUIDs[index] == uuid )
+			if ( record->UUIDs[index] == uuids[pattern] )
 			{
 				found = 1;
 			}
@@ -197,15 +262,11 @@ ReadPattern ( const uint8_t * data, uint32_t remaining, uint32_t * used, int * m
 
 		if ( ! found )
 		{
-			*match = 0;
+			return ( 0 );
 		}
-
-		item += header + length;
-		left -= header + length;
-		count++;
 	}
 
-	return ( ( count ) && ( count <= SDP_MAX_UUIDS ) );
+	return ( 1 );
 }
 
 // --
@@ -265,8 +326,10 @@ ReadAttributeList ( const uint8_t * data, uint32_t remaining, uint32_t * used, u
 
 // Writes the record's requested attributes as one sequence. Returns its size.
 static uint32_t
-WriteAttributes ( uint8_t * out, const uint16_t * ranges, uint32_t count )
+WriteAttributes ( uint8_t * out, const struct SDPRecord * record, const uint16_t * ranges, uint32_t count )
 {
+	const struct SDPAttribute * Record = record->Attributes;
+
 	uint32_t size;
 	uint32_t attribute;
 	uint32_t range;
@@ -276,7 +339,7 @@ WriteAttributes ( uint8_t * out, const uint16_t * ranges, uint32_t count )
 
 	size = 2;
 
-	for ( attribute = 0; attribute < sizeof ( Record ) / sizeof ( Record[0] ); attribute++ )
+	for ( attribute = 0; attribute < record->AttributeCount; attribute++ )
 	{
 		id	   = Record[attribute].ID;
 		wanted = 0;
@@ -418,16 +481,20 @@ SendAttributes ( struct BTL2CAPLink * link, const uint8_t * request, uint8_t cod
 enum BTHCIResult
 BT2_ServeSDP ( struct BTL2CAPLink * link, const uint8_t * data, uint32_t length, struct BTHCIError * error )
 {
-	const uint8_t * parameters;
-	uint8_t			full[256];
-	uint8_t			reply[SDP_HEADER_LENGTH + 9];
-	uint16_t		ranges[2 * SDP_MAX_RANGES];
-	uint32_t		remaining;
-	uint32_t		used;
-	uint32_t		count;
-	uint32_t		size;
-	uint16_t		limit;
-	int				match;
+	const struct SDPRecord * record;
+	const uint8_t *			 parameters;
+	uint8_t					 full[256];
+	uint8_t					 reply[SDP_HEADER_LENGTH + 5 + 4 * COUNT ( Records )];
+	uint16_t				 ranges[2 * SDP_MAX_RANGES];
+	uint32_t				 uuids[SDP_MAX_UUIDS];
+	uint32_t				 uuidCount;
+	uint32_t				 remaining;
+	uint32_t				 used;
+	uint32_t				 count;
+	uint32_t				 size;
+	uint32_t				 index;
+	uint32_t				 found;
+	uint16_t				 limit;
 
 	if ( length < SDP_HEADER_LENGTH )
 	{
@@ -446,36 +513,35 @@ BT2_ServeSDP ( struct BTL2CAPLink * link, const uint8_t * data, uint32_t length,
 	{
 		case SDP_SERVICE_SEARCH_REQUEST:
 		{
-			if ( ( ! ReadPattern ( parameters, remaining, &used, &match ) ) || ( remaining - used < 3 ) )
+			if ( ( ! ReadPattern ( parameters, remaining, &used, uuids, &uuidCount ) ) || ( remaining - used < 3 ) )
 			{
 				return ( SendError ( link, data, SDP_INVALID_SYNTAX, error ) );
 			}
 
 			limit = BT_ReadBE16 ( parameters + used );
+			size  = SDP_HEADER_LENGTH + 4;
+			found = 0;
 
-			if ( ( match ) && ( ! limit ) )
+			for ( index = 0; ( index < RecordCount ( link ) ) && ( found < limit ); index++ )
 			{
-				match = 0;
+				if ( Matches ( &Records[index], uuids, uuidCount ) )
+				{
+					reply[size]		= Records[index].Handle >> 24;
+					reply[size + 1] = ( Records[index].Handle >> 16 ) & 0xff;
+					reply[size + 2] = ( Records[index].Handle >> 8 ) & 0xff;
+					reply[size + 3] = Records[index].Handle & 0xff;
+					size += 4;
+					found++;
+				}
 			}
 
-			reply[0] = SDP_SERVICE_SEARCH_RESPONSE;
-			reply[1] = data[1];
-			reply[2] = data[2];
-			reply[5] = 0;
-			reply[6] = match;
-			reply[7] = 0;
-			reply[8] = match;
-			size	 = SDP_HEADER_LENGTH + 4;
-
-			if ( match )
-			{
-				reply[9]  = SDP_RECORD_HANDLE >> 24;
-				reply[10] = ( SDP_RECORD_HANDLE >> 16 ) & 0xff;
-				reply[11] = ( SDP_RECORD_HANDLE >> 8 ) & 0xff;
-				reply[12] = SDP_RECORD_HANDLE & 0xff;
-				size += 4;
-			}
-
+			reply[0]	= SDP_SERVICE_SEARCH_RESPONSE;
+			reply[1]	= data[1];
+			reply[2]	= data[2];
+			reply[5]	= 0;
+			reply[6]	= found;
+			reply[7]	= 0;
+			reply[8]	= found;
 			reply[size] = 0;
 			size += 1;
 			reply[3] = 0;
@@ -491,7 +557,17 @@ BT2_ServeSDP ( struct BTL2CAPLink * link, const uint8_t * data, uint32_t length,
 				return ( SendError ( link, data, SDP_INVALID_SYNTAX, error ) );
 			}
 
-			if ( ReadBE32 ( parameters ) != SDP_RECORD_HANDLE )
+			record = NULL;
+
+			for ( index = 0; index < RecordCount ( link ); index++ )
+			{
+				if ( ReadBE32 ( parameters ) == Records[index].Handle )
+				{
+					record = &Records[index];
+				}
+			}
+
+			if ( ! record )
 			{
 				return ( SendError ( link, data, SDP_INVALID_HANDLE, error ) );
 			}
@@ -504,7 +580,7 @@ BT2_ServeSDP ( struct BTL2CAPLink * link, const uint8_t * data, uint32_t length,
 				return ( SendError ( link, data, SDP_INVALID_SYNTAX, error ) );
 			}
 
-			size = WriteAttributes ( full, ranges, count );
+			size = WriteAttributes ( full, record, ranges, count );
 
 			return ( SendAttributes ( link, data, SDP_SERVICE_ATTR_RESPONSE, full, size, limit, parameters + 6 + used,
 									  error ) );
@@ -514,7 +590,7 @@ BT2_ServeSDP ( struct BTL2CAPLink * link, const uint8_t * data, uint32_t length,
 		{
 			uint32_t pattern;
 
-			if ( ( ! ReadPattern ( parameters, remaining, &pattern, &match ) ) || ( remaining - pattern < 2 ) )
+			if ( ( ! ReadPattern ( parameters, remaining, &pattern, uuids, &uuidCount ) ) || ( remaining - pattern < 2 ) )
 			{
 				return ( SendError ( link, data, SDP_INVALID_SYNTAX, error ) );
 			}
@@ -528,14 +604,15 @@ BT2_ServeSDP ( struct BTL2CAPLink * link, const uint8_t * data, uint32_t length,
 				return ( SendError ( link, data, SDP_INVALID_SYNTAX, error ) );
 			}
 
-			// A list of attribute lists: one for the record, or none.
-			if ( match )
+			// A list of attribute lists, one for each matching record.
+			size = 2;
+
+			for ( index = 0; index < RecordCount ( link ); index++ )
 			{
-				size = 2 + WriteAttributes ( full + 2, ranges, count );
-			}
-			else
-			{
-				size = 2;
+				if ( Matches ( &Records[index], uuids, uuidCount ) )
+				{
+					size += WriteAttributes ( full + size, &Records[index], ranges, count );
+				}
 			}
 
 			full[0] = 0x35;
