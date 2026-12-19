@@ -130,6 +130,7 @@ BT2_RunShare ( struct BTShareServer * server, const struct BTACLTransport * tran
 	link.SDPPeerMTU		   = BT_L2CAP_MTU;
 	link.ServeSDP		   = 0;
 	link.SignalID		   = 0;
+	BT2_ClearLinkServices ( &link );
 
 	if ( ( link.PacketSize < 8 ) || ( ! link.CreditLimit ) )
 	{

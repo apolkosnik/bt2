@@ -33,6 +33,11 @@ struct BTAudioSource
 	uint8_t Ended;
 	uint8_t RequireBond;
 	void (*Sent)( void *file, uint32_t frames );
+	// Optional: the transport's ACL read that does not wait, for answering the peer while streaming.
+	int32_t (*Poll)( void *context, const uint8_t **data, uint32_t *length );
+	// Optional: the sink's AVRCP buttons.
+	void *Keys;
+	int (*Key)( void *keys, uint8_t operation, int pressed );
 };
 
 struct BTAVDTPSession

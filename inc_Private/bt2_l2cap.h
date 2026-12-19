@@ -10,6 +10,8 @@
 #define BT_L2CAP_SIGNAL_REJECT 0x01
 #define BT_SDP_PSM 0x0001
 #define BT_SDP_SERVER_CID 0x0070
+#define BT_AVCTP_PSM 0x0017
+#define BT_AVCTP_CID 0x0071
 
 struct BTL2CAPLink
 {
@@ -27,6 +29,19 @@ struct BTL2CAPLink
 	uint16_t SDPPeerMTU;
 	uint8_t ServeSDP;
 	uint8_t SignalID;
+	// The peer's AVRCP control channel, accepted while ServeAVCTP is set.
+	uint16_t AVCTPRemoteCID;
+	uint16_t AVCTPPeerMTU;
+	uint8_t ServeAVCTP;
+	// Set by BT2_PollL2CAP while it reads: hooked PDUs return instead of waiting for more.
+	uint8_t Polling;
+	// Optional: returns BT_HCI_TRANSPORT_TIMEOUT at once when no ACL data waits.
+	int32_t (*PollACLChunk)( void *context, const uint8_t **data, uint32_t *length );
+	const uint8_t *PendingChunk;
+	uint32_t PendingLength;
+	// Optional: AVRCP pass-through buttons, by operation ID; returns 0 for a button it does not handle.
+	void *KeyContext;
+	int (*Key)( void *context, uint8_t operation, int pressed );
 };
 
 struct BTL2CAPPacket
@@ -84,6 +99,10 @@ void BT2_AccountCompletedPackets( struct BTL2CAPLink *link, const uint8_t *event
 enum BTHCIResult BT2_ServeSDP( struct BTL2CAPLink *link, const uint8_t *data, uint32_t length,
 	struct BTHCIError *error );
 int BT2_DecodeSignal( const uint8_t **cursor, uint32_t *remaining, struct BTL2CAPSignal *signal );
+enum BTHCIResult BT2_ServeAVCTP( struct BTL2CAPLink *link, const uint8_t *data, uint32_t length,
+	struct BTHCIError *error );
+enum BTHCIResult BT2_PollL2CAP( struct BTL2CAPLink *link, struct BTHCIError *error );
+void BT2_ClearLinkServices( struct BTL2CAPLink *link );
 
 enum BTHCIResult BT2_ConfigurePeer( struct BTL2CAPLink *link, const struct BTL2CAPSignal *signal,
 	uint16_t remoteCID, struct BTHCIError *error );

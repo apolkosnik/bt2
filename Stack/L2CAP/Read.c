@@ -8,6 +8,7 @@
 
 // --
 
+#include <stddef.h>
 #include "bt2_l2cap.h"
 
 // --
@@ -22,7 +23,7 @@
 // --
 
 static enum BTHCIResult
-ReadACLFrame ( const struct BTL2CAPLink * link, uint8_t * packet, uint32_t * length, uint32_t * reads,
+ReadACLFrame ( struct BTL2CAPLink * link, uint8_t * packet, uint32_t * length, uint32_t * reads,
 			   struct BTL2CAPReadWindow * window, int assembling, struct BTHCIError * error )
 {
 	const uint8_t * chunk;
@@ -56,7 +57,18 @@ ReadACLFrame ( const struct BTL2CAPLink * link, uint8_t * packet, uint32_t * len
 
 		( *reads )--;
 
-		error->TransportError = link->Transport->ReadACLChunk ( link->Transport->HCI.Context, &chunk, &chunkLength );
+		if ( link->PendingChunk )
+		{
+			// A chunk BT2_PollL2CAP already took from the transport.
+			chunk				  = link->PendingChunk;
+			chunkLength			  = link->PendingLength;
+			link->PendingChunk	  = NULL;
+			error->TransportError = 0;
+		}
+		else
+		{
+			error->TransportError = link->Transport->ReadACLChunk ( link->Transport->HCI.Context, &chunk, &chunkLength );
+		}
 
 		if ( error->TransportError )
 		{
@@ -127,6 +139,15 @@ BT2_ReadL2CAPWindow ( struct BTL2CAPLink * link, struct BTL2CAPPacket * pdu, uin
 
 	while ( *reads )
 	{
+		// A poll reads what had arrived, and the rest of a PDU it started, but waits for nothing new.
+		if ( ( link->Polling ) && ( ! link->PendingChunk ) && ( ! assembling ) )
+		{
+			pdu->CID	= 0;
+			pdu->Length = 0;
+
+			return ( BT_HCI_OK );
+		}
+
 		result = ReadACLFrame ( link, packet, &length, reads, window, assembling, error );
 
 		if ( result != BT_HCI_OK )
@@ -189,7 +210,23 @@ BT2_ReadL2CAPWindow ( struct BTL2CAPLink * link, struct BTL2CAPPacket * pdu, uin
 			{
 				result = BT2_ServeSDP ( link, pdu->Data + BT_L2CAP_HEADER, pduLength, error );
 
-				if ( result != BT_HCI_OK )
+				if ( ( result != BT_HCI_OK ) || ( link->Polling ) )
+				{
+					return ( result );
+				}
+
+				used	   = 0;
+				assembling = 0;
+
+				continue;
+			}
+
+			// So are the peer's AVRCP commands.
+			if ( ( link->AVCTPRemoteCID ) && ( pdu->CID == BT_AVCTP_CID ) )
+			{
+				result = BT2_ServeAVCTP ( link, pdu->Data + BT_L2CAP_HEADER, pduLength, error );
+
+				if ( ( result != BT_HCI_OK ) || ( link->Polling ) )
 				{
 					return ( result );
 				}

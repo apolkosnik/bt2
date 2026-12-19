@@ -64,28 +64,71 @@ BT2_DecodeSignal ( const uint8_t ** cursor, uint32_t * remaining, struct BTL2CAP
 
 // --
 
-#define SDP_CONFIG_ID 0x70
+// Our configuration requests on the channels we accept. OpenChannel uses 1 to 0x6f.
+#define SDP_CONFIG_ID	0x70
+#define AVCTP_CONFIG_ID 0x71
+
+// --
+
+// A channel the peer opens to us on an outgoing link: SDP or AVCTP.
+struct ServedChannel
+{
+	uint16_t   PSM;
+	uint16_t   LocalCID;
+	uint8_t	   ConfigID;
+	uint8_t	   Wanted;
+	uint16_t * RemoteCID;
+	uint16_t * PeerMTU;
+};
+
+// --
+
+static int
+FindChannel ( struct BTL2CAPLink * link, int byPSM, uint16_t value, struct ServedChannel * channel )
+{
+	channel->PSM	   = BT_SDP_PSM;
+	channel->LocalCID  = BT_SDP_SERVER_CID;
+	channel->ConfigID  = SDP_CONFIG_ID;
+	channel->Wanted	   = link->ServeSDP;
+	channel->RemoteCID = &link->SDPRemoteCID;
+	channel->PeerMTU   = &link->SDPPeerMTU;
+
+	if ( byPSM ? ( value == BT_SDP_PSM ) : ( value == BT_SDP_SERVER_CID ) )
+	{
+		return ( 1 );
+	}
+
+	channel->PSM	   = BT_AVCTP_PSM;
+	channel->LocalCID  = BT_AVCTP_CID;
+	channel->ConfigID  = AVCTP_CONFIG_ID;
+	channel->Wanted	   = link->ServeAVCTP;
+	channel->RemoteCID = &link->AVCTPRemoteCID;
+	channel->PeerMTU   = &link->AVCTPPeerMTU;
+
+	return ( byPSM ? ( value == BT_AVCTP_PSM ) : ( value == BT_AVCTP_CID ) );
+}
 
 // --
 
 static enum BTHCIResult
-AcceptSDP ( struct BTL2CAPLink * link, const struct BTL2CAPSignal * signal, struct BTHCIError * error )
+AcceptChannel ( struct BTL2CAPLink * link, const struct BTL2CAPSignal * signal, struct ServedChannel * channel,
+				struct BTHCIError * error )
 {
 	enum BTHCIResult result;
 
 	uint8_t response[8];
 	uint8_t request[4];
 
-	link->SDPRemoteCID = BT_ReadLE16 ( signal->Data + 2 );
-	link->SDPPeerMTU   = BT_L2CAP_MTU;
-	response[0]		   = BT_SDP_SERVER_CID & 0xff;
-	response[1]		   = BT_SDP_SERVER_CID >> 8;
-	response[2]		   = signal->Data[2];
-	response[3]		   = signal->Data[3];
-	response[4]		   = 0; // Connection successful.
-	response[5]		   = 0;
-	response[6]		   = 0;
-	response[7]		   = 0;
+	*channel->RemoteCID = BT_ReadLE16 ( signal->Data + 2 );
+	*channel->PeerMTU	= BT_L2CAP_MTU;
+	response[0]			= channel->LocalCID & 0xff;
+	response[1]			= channel->LocalCID >> 8;
+	response[2]			= signal->Data[2];
+	response[3]			= signal->Data[3];
+	response[4]			= 0; // Connection successful.
+	response[5]			= 0;
+	response[6]			= 0;
+	response[7]			= 0;
 
 	result = BT2_WriteSignal ( link, 0x03, signal->ID, response, sizeof ( response ), error );
 
@@ -100,38 +143,39 @@ AcceptSDP ( struct BTL2CAPLink * link, const struct BTL2CAPSignal * signal, stru
 	request[2] = 0;
 	request[3] = 0;
 
-	return ( BT2_WriteSignal ( link, 0x04, SDP_CONFIG_ID, request, sizeof ( request ), error ) );
+	return ( BT2_WriteSignal ( link, 0x04, channel->ConfigID, request, sizeof ( request ), error ) );
 }
 
 // --
 
 static enum BTHCIResult
-ConfigureSDP ( struct BTL2CAPLink * link, const struct BTL2CAPSignal * signal, struct BTHCIError * error )
+ConfigureChannel ( struct BTL2CAPLink * link, const struct BTL2CAPSignal * signal, struct ServedChannel * channel,
+				   struct BTHCIError * error )
 {
 	enum BTHCIResult result;
 
 	uint8_t	 response[6];
 	uint16_t audioMTU;
 
-	// The link's PeerMTU belongs to the audio channels: keep the SDP channel's apart.
+	// The link's PeerMTU belongs to the audio channels: keep this channel's apart.
 	audioMTU	  = link->PeerMTU;
 	link->PeerMTU = BT_L2CAP_MTU;
 
-	result = BT2_ConfigurePeer ( link, signal, link->SDPRemoteCID, error );
+	result = BT2_ConfigurePeer ( link, signal, *channel->RemoteCID, error );
 
-	link->SDPPeerMTU = link->PeerMTU;
-	link->PeerMTU	 = audioMTU;
+	*channel->PeerMTU = link->PeerMTU;
+	link->PeerMTU	  = audioMTU;
 
 	if ( ( result == BT_HCI_UNSUPPORTED ) || ( result == BT_HCI_INVALID_REPLY ) )
 	{
 		// Refuse what we cannot follow instead of ending the audio link.
-		response[0] = link->SDPRemoteCID & 0xff;
-		response[1] = link->SDPRemoteCID >> 8;
-		response[2] = 0;
-		response[3] = 0;
-		response[4] = 2; // Rejected.
-		response[5] = 0;
-		link->SDPPeerMTU = BT_L2CAP_MTU;
+		response[0]		  = *channel->RemoteCID & 0xff;
+		response[1]		  = *channel->RemoteCID >> 8;
+		response[2]		  = 0;
+		response[3]		  = 0;
+		response[4]		  = 2; // Rejected.
+		response[5]		  = 0;
+		*channel->PeerMTU = BT_L2CAP_MTU;
 
 		return ( BT2_WriteSignal ( link, 0x05, signal->ID, response, sizeof ( response ), error ) );
 	}
@@ -141,9 +185,30 @@ ConfigureSDP ( struct BTL2CAPLink * link, const struct BTL2CAPSignal * signal, s
 
 // --
 
+void
+BT2_ClearLinkServices ( struct BTL2CAPLink * link )
+{
+	link->SDPRemoteCID	 = 0;
+	link->SDPPeerMTU	 = BT_L2CAP_MTU;
+	link->ServeSDP		 = 0;
+	link->AVCTPRemoteCID = 0;
+	link->AVCTPPeerMTU	 = BT_L2CAP_MTU;
+	link->ServeAVCTP	 = 0;
+	link->Polling		 = 0;
+	link->PollACLChunk	 = NULL;
+	link->PendingChunk	 = NULL;
+	link->PendingLength	 = 0;
+	link->KeyContext	 = NULL;
+	link->Key			 = NULL;
+}
+
+// --
+
 enum BTHCIResult
 BT2_ServiceSignal ( struct BTL2CAPLink * link, const struct BTL2CAPSignal * signal, struct BTHCIError * error )
 {
+	struct ServedChannel channel;
+
 	uint8_t response[8];
 	uint8_t length;
 
@@ -152,24 +217,26 @@ BT2_ServiceSignal ( struct BTL2CAPLink * link, const struct BTL2CAPSignal * sign
 		return ( BT_HCI_OK );
 	}
 
-	// An audio link accepts the peer's SDP channel: sinks look up the source's record.
-	if ( ( signal->Code == 0x02 ) && ( signal->Length == 4 ) && ( link->ServeSDP ) && ( ! link->SDPRemoteCID )
-		&& ( BT_ReadLE16 ( signal->Data ) == BT_SDP_PSM ) && ( BT_ReadLE16 ( signal->Data + 2 ) >= 0x0040 ) )
+	// An audio link accepts the peer's SDP channel, since sinks look up the
+	// source's record, and its AVRCP channel, for the headphones' buttons.
+	if ( ( signal->Code == 0x02 ) && ( signal->Length == 4 )
+		&& ( FindChannel ( link, 1, BT_ReadLE16 ( signal->Data ), &channel ) ) && ( channel.Wanted )
+		&& ( ! *channel.RemoteCID ) && ( BT_ReadLE16 ( signal->Data + 2 ) >= 0x0040 ) )
 	{
-		return ( AcceptSDP ( link, signal, error ) );
+		return ( AcceptChannel ( link, signal, &channel, error ) );
 	}
 
-	if ( ( signal->Code == 0x04 ) && ( signal->Length >= 4 ) && ( link->SDPRemoteCID )
-		&& ( BT_ReadLE16 ( signal->Data ) == BT_SDP_SERVER_CID ) )
+	if ( ( signal->Code == 0x04 ) && ( signal->Length >= 4 )
+		&& ( FindChannel ( link, 0, BT_ReadLE16 ( signal->Data ), &channel ) ) && ( *channel.RemoteCID ) )
 	{
-		return ( ConfigureSDP ( link, signal, error ) );
+		return ( ConfigureChannel ( link, signal, &channel, error ) );
 	}
 
-	if ( ( signal->Code == 0x06 ) && ( signal->Length == 4 ) && ( link->SDPRemoteCID )
-		&& ( BT_ReadLE16 ( signal->Data ) == BT_SDP_SERVER_CID )
-		&& ( BT_ReadLE16 ( signal->Data + 2 ) == link->SDPRemoteCID ) )
+	if ( ( signal->Code == 0x06 ) && ( signal->Length == 4 )
+		&& ( FindChannel ( link, 0, BT_ReadLE16 ( signal->Data ), &channel ) ) && ( *channel.RemoteCID )
+		&& ( BT_ReadLE16 ( signal->Data + 2 ) == *channel.RemoteCID ) )
 	{
-		link->SDPRemoteCID = 0;
+		*channel.RemoteCID = 0;
 
 		return ( BT2_WriteSignal ( link, 0x07, signal->ID, signal->Data, 4, error ) );
 	}
