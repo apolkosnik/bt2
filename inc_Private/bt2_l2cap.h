@@ -26,6 +26,7 @@ struct BTL2CAPLink
 	uint16_t SDPRemoteCID;
 	uint16_t SDPPeerMTU;
 	uint8_t ServeSDP;
+	uint8_t SignalID;
 };
 
 struct BTL2CAPPacket
