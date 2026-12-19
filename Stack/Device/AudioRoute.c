@@ -132,3 +132,47 @@ BT2_AudioRoutePlay ( struct Bluetooth2AudioIFace * self, const struct BTACLTrans
 }
 
 // --
+
+void
+BT2_AudioRouteSetButtonHandler ( struct Bluetooth2AudioIFace * self,
+	int32_t ( *handler ) ( void * context, uint8_t operation, int32_t pressed ), void * context )
+{
+	struct Bluetooth2Base * base;
+
+	base = (PTR)self->Data.LibBase;
+
+	base->Exec->ObtainSemaphore ( &base->ButtonLock );
+	base->ButtonHandler = handler;
+	base->ButtonContext = context;
+	base->Exec->ReleaseSemaphore ( &base->ButtonLock );
+}
+
+// --
+
+void
+BT2_AudioRouteSetVolumeHandler ( struct Bluetooth2AudioIFace * self,
+	void ( *handler ) ( void * context, uint32_t volume ), void * context )
+{
+	struct Bluetooth2Base * base;
+
+	base = (PTR)self->Data.LibBase;
+
+	base->Exec->ObtainSemaphore ( &base->ButtonLock );
+	base->VolumeHandler = handler;
+	base->VolumeContext = context;
+	base->Exec->ReleaseSemaphore ( &base->ButtonLock );
+}
+
+// --
+
+void
+BT2_AudioRouteSetSinkVolume ( struct Bluetooth2AudioIFace * self, uint32_t volume )
+{
+	struct Bluetooth2Base * base;
+
+	base = (PTR)self->Data.LibBase;
+
+	__atomic_store_n ( &base->PendingVolume, (int32_t)( volume > 127 ? 127 : volume ), __ATOMIC_RELAXED );
+}
+
+// --

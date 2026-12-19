@@ -287,6 +287,8 @@ BT2_PlayA2DP ( const struct BTACLTransport * transport, struct BTAudioSource * s
 	link.Key				= source->Key;
 	link.KeyContext			= source->Keys;
 	link.PollACLChunk		= source->Poll;
+	link.Volume				= source->Volume;
+	link.PendingVolume		= source->PendingVolume;
 	session.Link			= &link;
 	session.Source			= source;
 	session.Transaction		= 0;

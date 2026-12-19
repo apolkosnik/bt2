@@ -86,6 +86,26 @@ static const struct SDPAttribute RemoteTarget[] =
 
 static const uint32_t RemoteTargetUUIDs[] = { 0x110c, 0x0100, 0x0017, 0x1002, 0x110e };
 
+// AVRCP 1.4 Controller over AVCTP 1.3, category 2 (monitor/amplifier): for absolute volume.
+static const uint8_t ControllerHandle[]	   = { 0x0a, 0x00, 0x01, 0x00, 0x02 };
+static const uint8_t ControllerClasses[]   = { 0x35, 0x06, 0x19, 0x11, 0x0e, 0x19, 0x11, 0x0f };
+static const uint8_t ControllerProtocols[] = { 0x35, 0x10, 0x35, 0x06, 0x19, 0x01, 0x00, 0x09, 0x00, 0x17,
+											   0x35, 0x06, 0x19, 0x00, 0x17, 0x09, 0x01, 0x03 };
+static const uint8_t ControllerProfiles[]  = { 0x35, 0x08, 0x35, 0x06, 0x19, 0x11, 0x0e, 0x09, 0x01, 0x04 };
+static const uint8_t ControllerFeatures[]  = { 0x09, 0x00, 0x02 }; // Monitor/amplifier.
+
+static const struct SDPAttribute RemoteController[] =
+{
+	{ 0x0000, sizeof ( ControllerHandle ), ControllerHandle },
+	{ 0x0001, sizeof ( ControllerClasses ), ControllerClasses },
+	{ 0x0004, sizeof ( ControllerProtocols ), ControllerProtocols },
+	{ 0x0005, sizeof ( BrowseGroups ), BrowseGroups },
+	{ 0x0009, sizeof ( ControllerProfiles ), ControllerProfiles },
+	{ 0x0311, sizeof ( ControllerFeatures ), ControllerFeatures },
+};
+
+static const uint32_t RemoteControllerUUIDs[] = { 0x110e, 0x110f, 0x0100, 0x0017, 0x1002 };
+
 struct SDPRecord
 {
 	uint32_t					 Handle;
@@ -101,13 +121,14 @@ static const struct SDPRecord Records[] =
 {
 	{ 0x00010000U, AudioSource, COUNT ( AudioSource ), AudioSourceUUIDs, COUNT ( AudioSourceUUIDs ) },
 	{ 0x00010001U, RemoteTarget, COUNT ( RemoteTarget ), RemoteTargetUUIDs, COUNT ( RemoteTargetUUIDs ) },
+	{ 0x00010002U, RemoteController, COUNT ( RemoteController ), RemoteControllerUUIDs, COUNT ( RemoteControllerUUIDs ) },
 };
 
-// The records this link offers: the AVRCP one only when it takes AVRCP commands.
+// The records this link offers: the AVRCP ones only when it takes AVRCP commands.
 static uint32_t
 RecordCount ( const struct BTL2CAPLink * link )
 {
-	return ( link->ServeAVCTP ? 2 : 1 );
+	return ( link->ServeAVCTP ? 3 : 1 );
 }
 
 static const uint8_t BaseUUID[12] = { 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfb };

@@ -42,7 +42,20 @@ struct BTL2CAPLink
 	// Optional: AVRCP pass-through buttons, by operation ID; returns 0 for a button it does not handle.
 	void *KeyContext;
 	int (*Key)( void *context, uint8_t operation, int pressed );
+	// AVRCP absolute volume, with the sink as target: 1 our configuration accepted, 2 the peer's done.
+	uint8_t AVCTPConfigured;
+	uint8_t AVCTPLabel;
+	uint8_t VolumeState;
+	// Optional: the sink's volume, 0 to 127, as it reports it (KeyContext is the context).
+	void (*Volume)( void *context, uint32_t volume );
+	// Optional: a volume to send the sink, 0 to 127, or -1 for none; taken when sent.
+	int32_t *PendingVolume;
 };
+
+#define BT_VOLUME_NONE 0
+#define BT_VOLUME_ASKED 1
+#define BT_VOLUME_REPORTED 2
+#define BT_VOLUME_UNSUPPORTED 3
 
 struct BTL2CAPPacket
 {
@@ -102,6 +115,7 @@ int BT2_DecodeSignal( const uint8_t **cursor, uint32_t *remaining, struct BTL2CA
 enum BTHCIResult BT2_ServeAVCTP( struct BTL2CAPLink *link, const uint8_t *data, uint32_t length,
 	struct BTHCIError *error );
 enum BTHCIResult BT2_PollL2CAP( struct BTL2CAPLink *link, struct BTHCIError *error );
+enum BTHCIResult BT2_AVRCPWork( struct BTL2CAPLink *link, struct BTHCIError *error );
 void BT2_ClearLinkServices( struct BTL2CAPLink *link );
 
 enum BTHCIResult BT2_ConfigurePeer( struct BTL2CAPLink *link, const struct BTL2CAPSignal *signal,
