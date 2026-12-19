@@ -59,6 +59,7 @@ BT2_OpenDataLinkWithPackets ( struct BTL2CAPLink * link, const struct BTACLTrans
 	link->SDPRemoteCID		= 0;
 	link->SDPPeerMTU		= BT_L2CAP_MTU;
 	link->ServeSDP			= 0;
+	link->SignalID			= 0;
 	link->Handle			= BT_CLASSIC_INVALID_HANDLE;
 	link->Peer.PINLength	= 0;
 
