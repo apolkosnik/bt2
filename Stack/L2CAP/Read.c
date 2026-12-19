@@ -184,6 +184,22 @@ BT2_ReadL2CAPWindow ( struct BTL2CAPLink * link, struct BTL2CAPPacket * pdu, uin
 			pdu->Length = pduLength;
 			pdu->CID	= BT_ReadLE16 ( &pdu->Data[2] );
 
+			// The peer's queries on our SDP channel are answered here, whatever the caller waits for.
+			if ( ( link->SDPRemoteCID ) && ( pdu->CID == BT_SDP_SERVER_CID ) )
+			{
+				result = BT2_ServeSDP ( link, pdu->Data + BT_L2CAP_HEADER, pduLength, error );
+
+				if ( result != BT_HCI_OK )
+				{
+					return ( result );
+				}
+
+				used	   = 0;
+				assembling = 0;
+
+				continue;
+			}
+
 			return ( BT_HCI_OK );
 		}
 	}

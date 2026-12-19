@@ -282,6 +282,7 @@ BT2_PlayA2DP ( const struct BTACLTransport * transport, struct BTAudioSource * s
 	}
 
 	link.Cancel				= &source->Request->Cancel;
+	link.ServeSDP			= 1;
 	session.Link			= &link;
 	session.Source			= source;
 	session.Transaction		= 0;
