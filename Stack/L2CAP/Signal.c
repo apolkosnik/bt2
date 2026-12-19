@@ -64,6 +64,83 @@ BT2_DecodeSignal ( const uint8_t ** cursor, uint32_t * remaining, struct BTL2CAP
 
 // --
 
+#define SDP_CONFIG_ID 0x70
+
+// --
+
+static enum BTHCIResult
+AcceptSDP ( struct BTL2CAPLink * link, const struct BTL2CAPSignal * signal, struct BTHCIError * error )
+{
+	enum BTHCIResult result;
+
+	uint8_t response[8];
+	uint8_t request[4];
+
+	link->SDPRemoteCID = BT_ReadLE16 ( signal->Data + 2 );
+	link->SDPPeerMTU   = BT_L2CAP_MTU;
+	response[0]		   = BT_SDP_SERVER_CID & 0xff;
+	response[1]		   = BT_SDP_SERVER_CID >> 8;
+	response[2]		   = signal->Data[2];
+	response[3]		   = signal->Data[3];
+	response[4]		   = 0; // Connection successful.
+	response[5]		   = 0;
+	response[6]		   = 0;
+	response[7]		   = 0;
+
+	result = BT2_WriteSignal ( link, 0x03, signal->ID, response, sizeof ( response ), error );
+
+	if ( result != BT_HCI_OK )
+	{
+		return ( result );
+	}
+
+	// Our side of the configuration: no options, so the default MTU of 672.
+	request[0] = signal->Data[2];
+	request[1] = signal->Data[3];
+	request[2] = 0;
+	request[3] = 0;
+
+	return ( BT2_WriteSignal ( link, 0x04, SDP_CONFIG_ID, request, sizeof ( request ), error ) );
+}
+
+// --
+
+static enum BTHCIResult
+ConfigureSDP ( struct BTL2CAPLink * link, const struct BTL2CAPSignal * signal, struct BTHCIError * error )
+{
+	enum BTHCIResult result;
+
+	uint8_t	 response[6];
+	uint16_t audioMTU;
+
+	// The link's PeerMTU belongs to the audio channels: keep the SDP channel's apart.
+	audioMTU	  = link->PeerMTU;
+	link->PeerMTU = BT_L2CAP_MTU;
+
+	result = BT2_ConfigurePeer ( link, signal, link->SDPRemoteCID, error );
+
+	link->SDPPeerMTU = link->PeerMTU;
+	link->PeerMTU	 = audioMTU;
+
+	if ( ( result == BT_HCI_UNSUPPORTED ) || ( result == BT_HCI_INVALID_REPLY ) )
+	{
+		// Refuse what we cannot follow instead of ending the audio link.
+		response[0] = link->SDPRemoteCID & 0xff;
+		response[1] = link->SDPRemoteCID >> 8;
+		response[2] = 0;
+		response[3] = 0;
+		response[4] = 2; // Rejected.
+		response[5] = 0;
+		link->SDPPeerMTU = BT_L2CAP_MTU;
+
+		return ( BT2_WriteSignal ( link, 0x05, signal->ID, response, sizeof ( response ), error ) );
+	}
+
+	return ( result );
+}
+
+// --
+
 enum BTHCIResult
 BT2_ServiceSignal ( struct BTL2CAPLink * link, const struct BTL2CAPSignal * signal, struct BTHCIError * error )
 {
@@ -75,7 +152,29 @@ BT2_ServiceSignal ( struct BTL2CAPLink * link, const struct BTL2CAPSignal * sign
 		return ( BT_HCI_OK );
 	}
 
-	// The outgoing profiles do not listen for incoming L2CAP channels.
+	// An audio link accepts the peer's SDP channel: sinks look up the source's record.
+	if ( ( signal->Code == 0x02 ) && ( signal->Length == 4 ) && ( link->ServeSDP ) && ( ! link->SDPRemoteCID )
+		&& ( BT_ReadLE16 ( signal->Data ) == BT_SDP_PSM ) && ( BT_ReadLE16 ( signal->Data + 2 ) >= 0x0040 ) )
+	{
+		return ( AcceptSDP ( link, signal, error ) );
+	}
+
+	if ( ( signal->Code == 0x04 ) && ( signal->Length >= 4 ) && ( link->SDPRemoteCID )
+		&& ( BT_ReadLE16 ( signal->Data ) == BT_SDP_SERVER_CID ) )
+	{
+		return ( ConfigureSDP ( link, signal, error ) );
+	}
+
+	if ( ( signal->Code == 0x06 ) && ( signal->Length == 4 ) && ( link->SDPRemoteCID )
+		&& ( BT_ReadLE16 ( signal->Data ) == BT_SDP_SERVER_CID )
+		&& ( BT_ReadLE16 ( signal->Data + 2 ) == link->SDPRemoteCID ) )
+	{
+		link->SDPRemoteCID = 0;
+
+		return ( BT2_WriteSignal ( link, 0x07, signal->ID, signal->Data, 4, error ) );
+	}
+
+	// The outgoing profiles do not listen for other incoming L2CAP channels.
 	if ( ( signal->Code == 0x02 ) && ( signal->Length == 4 ) )
 	{
 		response[0] = 0;

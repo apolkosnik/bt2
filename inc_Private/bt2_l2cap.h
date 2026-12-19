@@ -8,6 +8,8 @@
 #define BT_L2CAP_SIGNAL_CID 0x0001
 #define BT_L2CAP_SIGNAL_HEADER 4
 #define BT_L2CAP_SIGNAL_REJECT 0x01
+#define BT_SDP_PSM 0x0001
+#define BT_SDP_SERVER_CID 0x0070
 
 struct BTL2CAPLink
 {
@@ -21,6 +23,9 @@ struct BTL2CAPLink
 	const uint32_t *Cancel;
 	uint32_t ExtraReadTimeouts;
 	int CreditReadFailed;
+	uint16_t SDPRemoteCID;
+	uint16_t SDPPeerMTU;
+	uint8_t ServeSDP;
 };
 
 struct BTL2CAPPacket
@@ -75,6 +80,8 @@ enum BTHCIResult BT2_WriteL2CAP( struct BTL2CAPLink *link, uint16_t cid, const u
 enum BTHCIResult BT2_WriteSignal( struct BTL2CAPLink *link, uint8_t code, uint8_t id,
 	const uint8_t *data, uint8_t length, struct BTHCIError *error );
 void BT2_AccountCompletedPackets( struct BTL2CAPLink *link, const uint8_t *event, uint32_t length );
+enum BTHCIResult BT2_ServeSDP( struct BTL2CAPLink *link, const uint8_t *data, uint32_t length,
+	struct BTHCIError *error );
 int BT2_DecodeSignal( const uint8_t **cursor, uint32_t *remaining, struct BTL2CAPSignal *signal );
 
 enum BTHCIResult BT2_ConfigurePeer( struct BTL2CAPLink *link, const struct BTL2CAPSignal *signal,
