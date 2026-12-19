@@ -187,10 +187,20 @@ AudioKey ( PTR context, uint8_t operation, int pressed )
 
 		default:
 		{
-			keys->Base->Exec->DebugPrintF ( "Bluetooth2 AVRCP: button $%02lx %s, not handled.\n", (U32)operation,
-				pressed ? "pressed" : "released" );
+			// Volume and the rest: the audio-route client's, if it takes them.
+			int32_t used;
 
-			return ( FALSE );
+			keys->Base->Exec->ObtainSemaphore ( &keys->Base->ButtonLock );
+
+			used = keys->Base->ButtonHandler
+				? keys->Base->ButtonHandler ( keys->Base->ButtonContext, operation, pressed ) : FALSE;
+
+			keys->Base->Exec->ReleaseSemaphore ( &keys->Base->ButtonLock );
+
+			keys->Base->Exec->DebugPrintF ( "Bluetooth2 AVRCP: button $%02lx %s, %s.\n", (U32)operation,
+				pressed ? "pressed" : "released", used ? "passed to the audio client" : "not handled" );
+
+			return ( used ? TRUE : FALSE );
 		}
 	}
 
@@ -231,6 +241,25 @@ AudioKey ( PTR context, uint8_t operation, int pressed )
 		pressed ? "pressed" : "released", (U32)code );
 
 	return ( TRUE );
+}
+
+// --
+
+static void
+AudioVolume ( PTR context, uint32_t volume )
+{
+	struct BTAudioKeys * keys;
+
+	keys = context;
+
+	keys->Base->Exec->ObtainSemaphore ( &keys->Base->ButtonLock );
+
+	if ( keys->Base->VolumeHandler )
+	{
+		keys->Base->VolumeHandler ( keys->Base->VolumeContext, volume );
+	}
+
+	keys->Base->Exec->ReleaseSemaphore ( &keys->Base->ButtonLock );
 }
 
 // --
@@ -289,6 +318,8 @@ PlayAudioSource ( struct Bluetooth2Base * base, const struct BTACLTransport * tr
 	keys.Opened	  = 0;
 	source->Keys  = &keys;
 	source->Key	  = AudioKey;
+	source->Volume = AudioVolume;
+	source->PendingVolume = &base->PendingVolume;
 
 	result = OpenDeadline ( base, &clock.Timer, 0 );
 

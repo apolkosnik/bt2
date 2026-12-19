@@ -121,6 +121,12 @@ AcceptChannel ( struct BTL2CAPLink * link, const struct BTL2CAPSignal * signal, 
 
 	*channel->RemoteCID = BT_ReadLE16 ( signal->Data + 2 );
 	*channel->PeerMTU	= BT_L2CAP_MTU;
+
+	if ( channel->LocalCID == BT_AVCTP_CID )
+	{
+		link->AVCTPConfigured = 0;
+		link->VolumeState	  = BT_VOLUME_NONE;
+	}
 	response[0]			= channel->LocalCID & 0xff;
 	response[1]			= channel->LocalCID >> 8;
 	response[2]			= signal->Data[2];
@@ -200,6 +206,11 @@ BT2_ClearLinkServices ( struct BTL2CAPLink * link )
 	link->PendingLength	 = 0;
 	link->KeyContext	 = NULL;
 	link->Key			 = NULL;
+	link->AVCTPConfigured = 0;
+	link->AVCTPLabel	 = 0;
+	link->VolumeState	 = BT_VOLUME_NONE;
+	link->Volume		 = NULL;
+	link->PendingVolume	 = NULL;
 }
 
 // --
@@ -229,7 +240,28 @@ BT2_ServiceSignal ( struct BTL2CAPLink * link, const struct BTL2CAPSignal * sign
 	if ( ( signal->Code == 0x04 ) && ( signal->Length >= 4 )
 		&& ( FindChannel ( link, 0, BT_ReadLE16 ( signal->Data ), &channel ) ) && ( *channel.RemoteCID ) )
 	{
-		return ( ConfigureChannel ( link, signal, &channel, error ) );
+		enum BTHCIResult result;
+
+		result = ConfigureChannel ( link, signal, &channel, error );
+
+		if ( ( result == BT_HCI_OK ) && ( channel.LocalCID == BT_AVCTP_CID ) )
+		{
+			link->AVCTPConfigured |= 2;
+		}
+
+		return ( result );
+	}
+
+	// The peer's answer to our configuration of the AVCTP channel.
+	if ( ( signal->Code == 0x05 ) && ( signal->ID == AVCTP_CONFIG_ID ) && ( signal->Length >= 6 )
+		&& ( link->AVCTPRemoteCID ) )
+	{
+		if ( BT_ReadLE16 ( signal->Data + 4 ) == 0 )
+		{
+			link->AVCTPConfigured |= 1;
+		}
+
+		return ( BT_HCI_OK );
 	}
 
 	if ( ( signal->Code == 0x06 ) && ( signal->Length == 4 )
@@ -237,6 +269,12 @@ BT2_ServiceSignal ( struct BTL2CAPLink * link, const struct BTL2CAPSignal * sign
 		&& ( BT_ReadLE16 ( signal->Data + 2 ) == *channel.RemoteCID ) )
 	{
 		*channel.RemoteCID = 0;
+
+		if ( channel.LocalCID == BT_AVCTP_CID )
+		{
+			link->AVCTPConfigured = 0;
+			link->VolumeState	  = BT_VOLUME_NONE;
+		}
 
 		return ( BT2_WriteSignal ( link, 0x07, signal->ID, signal->Data, 4, error ) );
 	}

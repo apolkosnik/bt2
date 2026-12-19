@@ -77,6 +77,13 @@ ROMInit ( PTR dummy __attribute__ ( ( unused ) ), PTR seglist, struct ExecBase *
 
 	exec->InitSemaphore ( &base->BondLock );
 
+	exec->InitSemaphore ( &base->ButtonLock );
+	base->ButtonHandler = NULL;
+	base->ButtonContext = NULL;
+	base->VolumeHandler = NULL;
+	base->VolumeContext = NULL;
+	base->PendingVolume = -1;
+
 	exec->AddDevice ( &base->Device );
 
 	return ( NULL );

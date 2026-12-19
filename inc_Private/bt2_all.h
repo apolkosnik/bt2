@@ -78,6 +78,14 @@ struct Bluetooth2Base
 	struct Unit				 Unit;
 	struct SignalSemaphore	 ControllerLock;
 	struct SignalSemaphore	 BondLock;
+	// The audio-route client's handler for AVRCP buttons bt2 does not use itself.
+	struct SignalSemaphore	 ButtonLock;
+	int32_t ( *ButtonHandler ) ( void * context, uint8_t operation, int32_t pressed );
+	void *					 ButtonContext;
+	void ( *VolumeHandler ) ( void * context, uint32_t volume );
+	void *					 VolumeContext;
+	// A volume for the sink, 0 to 127, or -1: sent by the stream that runs.
+	int32_t					 PendingVolume;
 	struct BTController *	 Controllers;
 	struct MsgPort *		 MasterPort;
 	struct MsgPort *		 CompletionPort;

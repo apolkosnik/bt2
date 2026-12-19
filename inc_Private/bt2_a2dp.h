@@ -38,6 +38,9 @@ struct BTAudioSource
 	// Optional: the sink's AVRCP buttons.
 	void *Keys;
 	int (*Key)( void *keys, uint8_t operation, int pressed );
+	// Optional: the sink's volume reports (context Keys), and a volume to send it.
+	void (*Volume)( void *keys, uint32_t volume );
+	int32_t *PendingVolume;
 };
 
 struct BTAVDTPSession

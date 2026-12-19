@@ -17,6 +17,11 @@
 // subunit info, and the panel subunit's PASS THROUGH command, whose
 // operations go to the link's Key callback. Everything else is answered
 // NOT IMPLEMENTED.
+//
+// On the same channel bt2 is also a controller for absolute volume (AVRCP
+// 1.4): it asks the sink to report its volume (RegisterNotification for
+// EVENT_VOLUME_CHANGED), passes each report to the link's Volume callback,
+// and sends SetAbsoluteVolume for the link's PendingVolume.
 
 #define AVCTP_HEADER		3
 #define AVCTP_RESPONSE		0x02
@@ -38,6 +43,154 @@
 
 #define AVC_FRAME_MAX		64
 
+#define AVC_NOTIFY			0x03
+#define AVC_CHANGED			0x0d
+#define AVC_INTERIM			0x0f
+#define AVC_VENDOR			0x00
+
+#define AVRCP_REGISTER_NOTIFICATION 0x31
+#define AVRCP_SET_ABSOLUTE_VOLUME	0x50
+#define AVRCP_EVENT_VOLUME_CHANGED	0x0d
+
+// --
+
+// A VENDOR DEPENDENT command with the Bluetooth SIG company ID, one parameter block.
+static enum BTHCIResult
+SendVendor ( struct BTL2CAPLink * link, uint8_t ctype, uint8_t pdu, const uint8_t * parameters, uint8_t length,
+			 struct BTHCIError * error )
+{
+	uint8_t	 command[AVCTP_HEADER + 10 + 8];
+	uint32_t byte;
+
+	link->AVCTPLabel = ( link->AVCTPLabel + 1 ) & 0x0f;
+	command[0]		 = link->AVCTPLabel << 4; // Single packet, command.
+	command[1]		 = AVRCP_PID >> 8;
+	command[2]		 = AVRCP_PID & 0xff;
+	command[3]		 = ctype;
+	command[4]		 = AVC_PANEL;
+	command[5]		 = AVC_VENDOR;
+	command[6]		 = 0x00; // Bluetooth SIG.
+	command[7]		 = 0x19;
+	command[8]		 = 0x58;
+	command[9]		 = pdu;
+	command[10]		 = 0x00; // Single packet.
+	command[11]		 = 0x00;
+	command[12]		 = length;
+
+	for ( byte = 0; byte < length; byte++ )
+	{
+		command[13 + byte] = parameters[byte];
+	}
+
+	return ( BT2_WriteL2CAP ( link, link->AVCTPRemoteCID, command, 13 + length, error ) );
+}
+
+// --
+
+static enum BTHCIResult
+AskForVolume ( struct BTL2CAPLink * link, struct BTHCIError * error )
+{
+	static const uint8_t event[5] = { AVRCP_EVENT_VOLUME_CHANGED, 0, 0, 0, 0 };
+
+	link->VolumeState = BT_VOLUME_ASKED;
+
+	return ( SendVendor ( link, AVC_NOTIFY, AVRCP_REGISTER_NOTIFICATION, event, sizeof ( event ), error ) );
+}
+
+// --
+
+// The sink's answers to our commands.
+static enum BTHCIResult
+ServeResponse ( struct BTL2CAPLink * link, const uint8_t * frame, uint32_t size, struct BTHCIError * error )
+{
+	if ( ( size < 10 ) || ( frame[2] != AVC_VENDOR ) || ( frame[3] != 0x00 ) || ( frame[4] != 0x19 )
+		|| ( frame[5] != 0x58 ) )
+	{
+		return ( BT_HCI_OK );
+	}
+
+	switch ( frame[6] )
+	{
+		case AVRCP_REGISTER_NOTIFICATION:
+		{
+			if ( ( ( frame[0] == AVC_INTERIM ) || ( frame[0] == AVC_CHANGED ) ) && ( size >= 12 )
+				&& ( frame[10] == AVRCP_EVENT_VOLUME_CHANGED ) )
+			{
+				link->VolumeState = BT_VOLUME_REPORTED;
+
+				if ( link->Volume )
+				{
+					link->Volume ( link->KeyContext, frame[11] & 0x7f );
+				}
+
+				// A notification reports one change: ask again for the next.
+				if ( frame[0] == AVC_CHANGED )
+				{
+					return ( AskForVolume ( link, error ) );
+				}
+			}
+			else if ( frame[0] != AVC_INTERIM )
+			{
+				link->VolumeState = BT_VOLUME_UNSUPPORTED;
+			}
+
+			break;
+		}
+
+		case AVRCP_SET_ABSOLUTE_VOLUME:
+		{
+			if ( ( frame[0] == AVC_ACCEPTED ) && ( size >= 11 ) && ( link->Volume ) )
+			{
+				link->Volume ( link->KeyContext, frame[10] & 0x7f );
+			}
+
+			break;
+		}
+
+		default:
+		{
+			break;
+		}
+	}
+
+	return ( BT_HCI_OK );
+}
+
+// --
+
+// Between media packets: ask for volume reports once the channel is up, and
+// send a volume the client set.
+enum BTHCIResult
+BT2_AVRCPWork ( struct BTL2CAPLink * link, struct BTHCIError * error )
+{
+	uint8_t volume;
+	int32_t pending;
+
+	if ( ( ! link->AVCTPRemoteCID ) || ( link->AVCTPConfigured != 3 ) || ( ! link->Volume ) )
+	{
+		return ( BT_HCI_OK );
+	}
+
+	if ( link->VolumeState == BT_VOLUME_NONE )
+	{
+		return ( AskForVolume ( link, error ) );
+	}
+
+	if ( ( link->VolumeState == BT_VOLUME_REPORTED ) && ( link->PendingVolume ) )
+	{
+		pending = __atomic_exchange_n ( link->PendingVolume, -1, __ATOMIC_RELAXED );
+
+		if ( pending >= 0 )
+		{
+			volume = pending & 0x7f;
+
+			return ( SendVendor ( link, 0x00, AVRCP_SET_ABSOLUTE_VOLUME, &volume, 1, error ) );
+		}
+	}
+
+	return ( BT_HCI_OK );
+}
+
 // --
 
 enum BTHCIResult
@@ -49,10 +202,20 @@ BT2_ServeAVCTP ( struct BTL2CAPLink * link, const uint8_t * data, uint32_t lengt
 	uint32_t		byte;
 	uint8_t			operation;
 
-	// Single, unfragmented commands only.
-	if ( ( length < AVCTP_HEADER ) || ( data[0] & ( AVCTP_PACKET_TYPE | AVCTP_RESPONSE ) ) )
+	// Single, unfragmented packets only.
+	if ( ( length < AVCTP_HEADER ) || ( data[0] & AVCTP_PACKET_TYPE ) )
 	{
 		return ( BT_HCI_OK );
+	}
+
+	if ( data[0] & AVCTP_RESPONSE )
+	{
+		if ( ( data[0] & AVCTP_INVALID_PID ) || ( ( ( data[1] << 8 ) | data[2] ) != AVRCP_PID ) )
+		{
+			return ( BT_HCI_OK );
+		}
+
+		return ( ServeResponse ( link, data + AVCTP_HEADER, length - AVCTP_HEADER, error ) );
 	}
 
 	reply[0] = ( data[0] & 0xf0 ) | AVCTP_RESPONSE;
@@ -172,6 +335,13 @@ BT2_PollL2CAP ( struct BTL2CAPLink * link, struct BTHCIError * error )
 	if ( ! link->PollACLChunk )
 	{
 		return ( BT_HCI_OK );
+	}
+
+	result = BT2_AVRCPWork ( link, error );
+
+	if ( result != BT_HCI_OK )
+	{
+		return ( result );
 	}
 
 	for ( round = 0; round < 4; round++ )

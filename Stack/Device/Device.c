@@ -157,6 +157,9 @@ enum BTHCIResult BT2_AudioRoutePlayController ( struct Bluetooth2AudioIFace *, c
 enum BTHCIResult BT2_AudioRoutePlay ( struct Bluetooth2AudioIFace *, const struct BTACLTransport *, struct BTAudioRoute *, struct BTHCIError * );
 enum BTHCIResult BT2_AudioRoutePlayPolled ( struct Bluetooth2AudioIFace *, const struct BTACLTransport *,
 	int32_t ( * ) ( void *, const uint8_t **, uint32_t * ), struct BTAudioRoute *, struct BTHCIError * );
+void BT2_AudioRouteSetButtonHandler ( struct Bluetooth2AudioIFace *, int32_t ( * ) ( void *, uint8_t, int32_t ), void * );
+void BT2_AudioRouteSetVolumeHandler ( struct Bluetooth2AudioIFace *, void ( * ) ( void *, uint32_t ), void * );
+void BT2_AudioRouteSetSinkVolume ( struct Bluetooth2AudioIFace *, uint32_t );
 
 static const PTR AudioRouteVectors[] =
 {
@@ -177,7 +180,8 @@ static const PTR AudioRoutePolledVectors[] =
 {
 	(PTR)_main_Obtain, (PTR)_main_Release, NULL, NULL,
 	(PTR)BT2_AudioRouteAddController, (PTR)BT2_AudioRoutePlayController, (PTR)BT2_AudioRoutePlay,
-	(PTR)BT2_AudioRoutePlayPolled, (PTR)-1
+	(PTR)BT2_AudioRoutePlayPolled, (PTR)BT2_AudioRouteSetButtonHandler,
+	(PTR)BT2_AudioRouteSetVolumeHandler, (PTR)BT2_AudioRouteSetSinkVolume, (PTR)-1
 };
 
 static const struct TagItem AudioRoutePolledTags[] =
