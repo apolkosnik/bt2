@@ -34,6 +34,24 @@ static const struct BTHIDFlag Buttons[] = {
 	{ 1, IEQUALIFIER_LEFTBUTTON, IECODE_LBUTTON },
 	{ 2, IEQUALIFIER_RBUTTON, IECODE_RBUTTON },
 	{ 4, IEQUALIFIER_MIDBUTTON, IECODE_MBUTTON },
+	{ 8, 0, IECODE_4TH_BUTTON },
+	{ 16, 0, IECODE_5TH_BUTTON },
+};
+
+// Consumer-page usages (HID Usage Tables) that have an Amiga rawkey.
+struct BTHIDConsumerKey
+{
+	uint16_t Usage;
+	uint16_t Code;
+};
+
+static const struct BTHIDConsumerKey ConsumerKeys[] = {
+	{ 0xcd, 0x73 },	  // Play/Pause: RAWKEY_MEDIA_PLAY_PAUSE
+	{ 0xb0, 0x73 },	  // Play
+	{ 0xb1, 0x73 },	  // Pause
+	{ 0xb7, 0x72 },	  // Stop: RAWKEY_MEDIA_STOP
+	{ 0xb5, 0x75 },	  // Scan Next Track: RAWKEY_MEDIA_NEXT_TRACK
+	{ 0xb6, 0x74 },	  // Scan Previous Track: RAWKEY_MEDIA_PREV_TRACK
 };
 
 // --
@@ -214,9 +232,9 @@ Mouse ( struct BTHIDEvents * events, const uint8_t * data )
 	int16_t x;
 	int16_t y;
 
-	UpdateFlags ( events, Buttons, sizeof ( Buttons ) / sizeof ( Buttons[0] ), IECLASS_RAWMOUSE, events->Buttons, data[0] );
+	UpdateFlags ( events, Buttons, 3, IECLASS_RAWMOUSE, events->Buttons, data[0] & 7 );
 
-	events->Buttons = data[0] & 7;
+	events->Buttons = ( events->Buttons & ~7 ) | ( data[0] & 7 );
 
 	x = MouseDelta ( data[1] );
 
@@ -230,10 +248,121 @@ Mouse ( struct BTHIDEvents * events, const uint8_t * data )
 
 // --
 
+static int16_t
+Get16 ( const uint8_t * data )
+{
+	return ( (int16_t)( data[0] | ( data[1] << 8 ) ) );
+}
+
+// --
+
+// A report made from the device's own (report protocol): up to five
+// buttons, 16-bit movement, and the wheels.
+static void
+Pointer ( struct BTHIDEvents * events, const uint8_t * data )
+{
+	int16_t x = Get16 ( &data[1] );
+	int16_t y = Get16 ( &data[3] );
+	int16_t wheel = Get16 ( &data[5] );
+	int16_t pan = Get16 ( &data[7] );
+
+	UpdateFlags ( events, Buttons, sizeof ( Buttons ) / sizeof ( Buttons[0] ), IECLASS_RAWMOUSE, events->Buttons, data[0] );
+
+	events->Buttons = data[0] & 0x1f;
+
+	if ( ( x ) || ( y ) )
+	{
+		Emit ( events, IECLASS_RAWMOUSE, IECODE_NOBUTTON, events->Qualifier | IEQUALIFIER_RELATIVEMOUSE, x, y );
+	}
+
+	// HID counts the wheel up as positive; the Amiga's Y grows downwards.
+	if ( ( wheel ) || ( pan ) )
+	{
+		Emit ( events, IECLASS_MOUSEWHEEL, 0, events->Qualifier, pan, (int16_t)-wheel );
+	}
+}
+
+// --
+
+static int16_t
+ConsumerCode ( uint16_t usage )
+{
+	uint32_t index;
+
+	for ( index = 0; index < sizeof ( ConsumerKeys ) / sizeof ( ConsumerKeys[0] ); index++ )
+	{
+		if ( ConsumerKeys[index].Usage == usage )
+		{
+			return ( (int16_t)ConsumerKeys[index].Code );
+		}
+	}
+
+	return ( -1 );
+}
+
+// --
+
+static int
+HasUsage ( const uint16_t * usages, uint16_t usage )
+{
+	uint32_t index;
+
+	for ( index = 0; index < 4; index++ )
+	{
+		if ( usages[index] == usage )
+		{
+			return ( 1 );
+		}
+	}
+
+	return ( 0 );
+}
+
+// --
+
+// Media keys: key up for usages no longer pressed, key down for new ones.
+static void
+Consumer ( struct BTHIDEvents * events, const uint8_t * data )
+{
+	uint16_t usages[4];
+	uint32_t index;
+	int16_t	 code;
+
+	for ( index = 0; index < 4; index++ )
+	{
+		usages[index] = (uint16_t)Get16 ( &data[2 * index] );
+	}
+
+	for ( index = 0; index < 4; index++ )
+	{
+		if ( ( events->Consumer[index] ) && ( ! HasUsage ( usages, events->Consumer[index] ) )
+			 && ( ( code = ConsumerCode ( events->Consumer[index] ) ) >= 0 ) )
+		{
+			Emit ( events, IECLASS_RAWKEY, (uint16_t)code | IECODE_UP_PREFIX, events->Qualifier, 0, 0 );
+		}
+	}
+
+	for ( index = 0; index < 4; index++ )
+	{
+		if ( ( usages[index] ) && ( ! HasUsage ( events->Consumer, usages[index] ) )
+			 && ( ( code = ConsumerCode ( usages[index] ) ) >= 0 ) )
+		{
+			Emit ( events, IECLASS_RAWKEY, (uint16_t)code, events->Qualifier, 0, 0 );
+		}
+	}
+
+	for ( index = 0; index < 4; index++ )
+	{
+		events->Consumer[index] = usages[index];
+	}
+}
+
+// --
+
 int32_t
 ApplyHIDReport ( struct BTHIDEvents * events, const struct BTHIDReport * report )
 {
-	static const uint8_t empty[8] = { 0 };
+	static const uint8_t empty[9] = { 0 };
 
 	events->Failed = 0;
 
@@ -241,7 +370,9 @@ ApplyHIDReport ( struct BTHIDEvents * events, const struct BTHIDReport * report 
 	{
 		Keyboard ( events, empty );
 
-		Mouse ( events, empty );
+		Pointer ( events, empty );
+
+		Consumer ( events, empty );
 	}
 	else if ( ( report->ID == BT_HID_BOOT_KEYBOARD ) && ( report->Length >= 8 ) )
 	{
@@ -250,6 +381,14 @@ ApplyHIDReport ( struct BTHIDEvents * events, const struct BTHIDReport * report 
 	else if ( ( report->ID == BT_HID_BOOT_MOUSE ) && ( report->Length >= 3 ) )
 	{
 		Mouse ( events, report->Data );
+	}
+	else if ( ( report->ID == BT_HID_POINTER ) && ( report->Length >= 9 ) )
+	{
+		Pointer ( events, report->Data );
+	}
+	else if ( ( report->ID == BT_HID_CONSUMER ) && ( report->Length >= 8 ) )
+	{
+		Consumer ( events, report->Data );
 	}
 
 	return ( ! events->Failed );

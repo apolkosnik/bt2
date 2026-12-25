@@ -11,6 +11,7 @@
 #include "bt2_device.h"
 #include <interfaces/bluetooth2audio.h>
 #include <interfaces/bluetooth2sco.h>
+#include <interfaces/bluetooth2lehid.h>
 #include "bt2_prefs.h"
 #include "bt2_share.h"
 
@@ -188,7 +189,21 @@ static const struct TagItem SCOTags[] =
 	{ TAG_END, 0 }
 };
 
-const PTR DeviceInterfaces[] = { (PTR)ManagerTags, (PTR)MainTags, (PTR)AudioRouteTags, (PTR)SCOTags, NULL };
+static const PTR LEHIDVectors[] =
+{
+	(PTR)_main_Obtain, (PTR)_main_Release, NULL, NULL,
+	(PTR)_lehid_ConnectController, (PTR)_lehid_Connect, (PTR)_lehid_Forget, (PTR)-1
+};
+
+static const struct TagItem LEHIDTags[] =
+{
+	{ MIT_Name, (Tag)BLUETOOTH2_LEHID_INTERFACE },
+	{ MIT_VectorTable, (Tag)LEHIDVectors },
+	{ MIT_Version, BLUETOOTH2_LEHID_VERSION },
+	{ TAG_END, 0 }
+};
+
+const PTR DeviceInterfaces[] = { (PTR)ManagerTags, (PTR)MainTags, (PTR)AudioRouteTags, (PTR)SCOTags, (PTR)LEHIDTags, NULL };
 
 // --
 

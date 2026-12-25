@@ -56,6 +56,7 @@ BT2_OpenDataLinkWithPackets ( struct BTL2CAPLink * link, const struct BTACLTrans
 	link->Cancel			= NULL;
 	link->ExtraReadTimeouts = 0;
 	link->CreditReadFailed = 0;
+	link->LowEnergy = 0;
 	link->Handle			= BT_CLASSIC_INVALID_HANDLE;
 	link->Peer.PINLength	= 0;
 

@@ -126,6 +126,7 @@ BT2_RunShare ( struct BTShareServer * server, const struct BTACLTransport * tran
 	link.Cancel			   = &server->Request->Cancel;
 	link.ExtraReadTimeouts = 0;
 	link.PeerMTU		   = BT_L2CAP_MTU;
+	link.LowEnergy = 0;
 
 	if ( ( link.PacketSize < 8 ) || ( ! link.CreditLimit ) )
 	{

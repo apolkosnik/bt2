@@ -194,6 +194,12 @@ enum BTHCIResult _main_control_StartShare( struct Bluetooth2IFace *self, const u
 enum BTHCIResult _main_control_StopShare( struct Bluetooth2IFace *self );
 enum BT2StartupShareState _main_control_ShareStartupState( struct Bluetooth2IFace *self );
 S32 _main_control_ShareRule( struct Bluetooth2IFace *self, const uint8_t *local, const uint8_t *peer, S32 access );
+struct Bluetooth2LEHIDIFace;
+enum BTHCIResult _lehid_ConnectController( struct Bluetooth2LEHIDIFace *self, U32 unit,
+	struct BTLEHIDInput *input, struct BTHCIError *error );
+enum BTHCIResult _lehid_Connect( struct Bluetooth2LEHIDIFace *self, const struct BTACLTransport *transport,
+	struct BTLEHIDInput *input, struct BTHCIError *error );
+enum BTHCIResult _lehid_Forget( struct Bluetooth2LEHIDIFace *self, U32 unit, const uint8_t *peer );
 
 void NSCmd_DeviceQuery( struct IORequest *ioreq );
 void EnumUnits( struct Bluetooth2Base *base, struct IORequest *ioreq );

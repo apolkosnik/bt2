@@ -270,6 +270,11 @@ struct BTAudioPCM
 #define BT_HID_BOOT_KEYBOARD 1
 #define BT_HID_BOOT_MOUSE 2
 #define BT_HID_BOOT_PAYLOAD_MAX 45
+// Report forms made from a device's own reports (report protocol):
+// BT_HID_POINTER: buttons, then X, Y, wheel and pan as signed 16-bit LE;
+// BT_HID_CONSUMER: up to four pressed consumer-page usages, 16-bit LE.
+#define BT_HID_POINTER 0x80
+#define BT_HID_CONSUMER 0x81
 #define BT_HID_MAX_SECONDS 120
 
 struct BTHIDReport
@@ -298,6 +303,25 @@ struct BTHIDInput
 	int32_t (*Start)( void *context );
 	int32_t (*Report)( void *context, const struct BTHIDReport *report );
 	void (*Stop)( void *context );
+};
+
+// A Low Energy keyboard or mouse (HID over GATT). Input.Monitor.Address is
+// the device, most significant byte first, as a Low Energy scan lists it;
+// Input.Monitor.Cancel ends the session. Without Input.Start, bt2 passes
+// the input to input.device itself. The other fields report progress and
+// may be read while the session runs.
+struct BTLEHIDInput
+{
+	struct BTHIDInput Input;
+	uint8_t AddressType;		// 0 public, 1 random
+	uint8_t Forget;				// pair again even if a bond is saved
+	uint8_t Bonded;				// out: 1 the saved bond was used, 2 newly paired
+	uint8_t SMPReason;			// out: why pairing failed
+	uint32_t Passkey;			// out: type this on the keyboard, then Enter
+	uint32_t PasskeyShown;		// out: nonzero while Passkey is wanted
+	uint32_t Reports;			// out: input reports passed on
+	const char *Phase;			// out: the step running, or where it stopped
+	struct BTHIDReport Last;	// out: the last report passed on
 };
 
 enum BTHCIResult BT_ExchangeRFCOMM( const struct BTACLTransport *transport, struct BTRFCOMMTransfer *transfer,

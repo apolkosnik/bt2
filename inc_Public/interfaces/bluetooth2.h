@@ -49,6 +49,7 @@ struct BTControllerProbe
 	struct BTFileShare *Share;
 	struct BTAudioRoute *AudioRoute;
 	struct BTSCOSession *SCO;
+	struct BTLEHIDInput *LEHID;
 };
 
 struct Bluetooth2IFace
@@ -231,6 +232,7 @@ struct Bluetooth2IFace
 	enum BT2StartupShareState APICALL (*control_ShareStartupState)( struct Bluetooth2IFace *Self );
 	int32_t APICALL (*control_ShareRule)( struct Bluetooth2IFace *Self, const uint8_t *local,
 		const uint8_t *peer, int32_t access );
+
 };
 
 #endif

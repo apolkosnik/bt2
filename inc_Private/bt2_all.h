@@ -43,6 +43,7 @@ typedef void *	 PTR;
 #define BT2_CAP_SCO ( 1U << 19 )
 #define BT2_ROUTE_PCM 1
 #define BT2_ROUTE_SCO 2
+#define BT2_ROUTE_LEHID 3
 #define BT2_CAP_SHARE		  ( 1U << 17 )
 
 struct BTController
@@ -149,6 +150,7 @@ enum BTHCIResult BT2_RequestForController ( struct Bluetooth2Base * base, U32 un
 											struct BTControllerLocation * location, struct BTControllerProbe * probe );
 enum BTHCIResult BT2_RequestPCMRoute ( struct Bluetooth2Base * base, const struct BTController * controller,
 	struct BTControllerLocation * location, struct BTControllerProbe * probe );
+enum BTHCIResult BT2_RequestLEHID( struct Bluetooth2Base * base, U32 unit, struct BTControllerLocation * location, struct BTControllerProbe * probe );
 enum BTHCIResult BT2_RequestSCO( struct Bluetooth2Base * base, U32 unit, struct BTControllerLocation * location, struct BTControllerProbe * probe );
 enum BTHCIResult BT2_RequestController ( struct Bluetooth2Base * base, U32 unit, struct BTControllerLocation * location,
 										 struct BTControllerProbe * probe );

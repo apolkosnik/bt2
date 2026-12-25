@@ -148,7 +148,9 @@ BT2_WriteL2CAP ( struct BTL2CAPLink * link, uint16_t cid, const uint8_t * data, 
 			size = link->PacketSize;
 		}
 
-		header	  = link->Handle | ( offset ? HCI_ACL_PB_CONTINUATION : HCI_ACL_PB_FIRST );
+		// The start of a PDU: automatically flushable (10) on Classic links,
+		// non-flushable (00) on LE links, which have only that.
+		header	  = link->Handle | ( offset ? HCI_ACL_PB_CONTINUATION : link->LowEnergy ? 0 : HCI_ACL_PB_FIRST );
 		packet[0] = header & 0xff;
 		packet[1] = header >> 8;
 		packet[2] = size & 0xff;

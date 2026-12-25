@@ -12,6 +12,7 @@ struct BTHIDEvents
 	int16_t Codes[6];
 	uint8_t Modifiers;
 	uint8_t Buttons;
+	uint16_t Consumer[4];
 	uint8_t NumLock;
 	uint8_t Failed;
 };

@@ -58,6 +58,11 @@ CancelFlag ( const struct BTControllerProbe * probe )
 		return ( &probe->HID->Cancel );
 	}
 
+	if ( probe->LEHID )
+	{
+		return ( &probe->LEHID->Input.Monitor.Cancel );
+	}
+
 	return ( NULL );
 }
 
@@ -168,7 +173,7 @@ BT2_QueueProbe ( struct Bluetooth2Base * base, struct BT2MasterRequest * request
 
 	probe->Message.mn_Length = offsetof ( struct BTControllerProbe, Pair );
 
-	if ( request->RoutedPCM == BT2_ROUTE_SCO )
+	if ( ( request->RoutedPCM == BT2_ROUTE_SCO ) || ( probe->LEHID ) )
 	{
 		probe->Message.mn_Length = sizeof ( *probe );
 	}
@@ -272,6 +277,7 @@ BT2_QueueProbe ( struct Bluetooth2Base * base, struct BT2MasterRequest * request
 		 || ( ( probe->SerialCapture ) && ( ! ( controller->Capabilities & BT2_CAP_SERIALCAPTURE ) ) )
 		 || ( ( probe->ObjectPush ) && ( ! ( controller->Capabilities & BT2_CAP_OBJECTPUSH ) ) )
 		 || ( ( probe->LE ) && ( ! ( controller->Capabilities & BT2_CAP_LE ) ) )
+		 || ( ( probe->LEHID ) && ( ( controller->Capabilities & ( BT2_CAP_LE | BT2_CAP_L2CAP ) ) != ( BT2_CAP_LE | BT2_CAP_L2CAP ) ) )
 		 || ( ( probe->Audio ) && ( ! ( controller->Capabilities & BT2_CAP_A2DP ) ) )
 		 || ( ( probe->PCM ) && ( ! ( controller->Capabilities & BT2_CAP_PCM ) ) )
 		 || ( ( request->RoutedPCM == BT2_ROUTE_PCM ) && ( ! ( controller->Capabilities & BT2_CAP_PCM_ROUTE ) ) )
@@ -292,7 +298,7 @@ BT2_QueueProbe ( struct Bluetooth2Base * base, struct BT2MasterRequest * request
 	}
 
 	if ( ( request->RoutedPCM == BT2_ROUTE_SCO ) || ( probe->Share ) || ( probe->PCM ) || ( probe->Audio ) || ( probe->SerialCapture )
-		 || ( ( probe->HID ) && ( ! probe->HID->Seconds ) ) )
+		 || ( probe->LEHID ) || ( ( probe->HID ) && ( ! probe->HID->Seconds ) ) )
 	{
 		controller->Exclusive = probe;
 	}
@@ -343,6 +349,12 @@ RequestForController ( struct Bluetooth2Base * base, U32 unit, const struct BTCo
 	if ( ( ! location ) || ( ! probe->Error ) )
 	{
 		return ( BT_HCI_INVALID_ARGUMENT );
+	}
+
+	// Most callers predate LEHID and leave it unset.
+	if ( routed != BT2_ROUTE_LEHID )
+	{
+		probe->LEHID = NULL;
 	}
 
 	reply = base->Exec->AllocSysObjectTags ( ASOT_PORT, TAG_END );
@@ -426,6 +438,15 @@ BT2_RequestSCO ( struct Bluetooth2Base * base, U32 unit, struct BTControllerLoca
 	struct BTControllerProbe * probe )
 {
 	return ( RequestForController ( base, unit, NULL, location, probe, BT2_ROUTE_SCO ) );
+}
+
+// --
+
+enum BTHCIResult
+BT2_RequestLEHID ( struct Bluetooth2Base * base, U32 unit, struct BTControllerLocation * location,
+	struct BTControllerProbe * probe )
+{
+	return ( RequestForController ( base, unit, NULL, location, probe, BT2_ROUTE_LEHID ) );
 }
 
 // --

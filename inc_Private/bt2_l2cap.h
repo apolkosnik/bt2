@@ -9,6 +9,12 @@
 #define BT_L2CAP_SIGNAL_HEADER 4
 #define BT_L2CAP_SIGNAL_REJECT 0x01
 
+// Low Energy fixed channels (Vol 3 Part A, 2.1) and ATT's default MTU.
+#define BT_LE_ATT_CID 0x0004
+#define BT_LE_SIGNAL_CID 0x0005
+#define BT_LE_SMP_CID 0x0006
+#define BT_ATT_DEFAULT_MTU 23
+
 struct BTL2CAPLink
 {
 	const struct BTACLTransport *Transport;
@@ -21,6 +27,8 @@ struct BTL2CAPLink
 	const uint32_t *Cancel;
 	uint32_t ExtraReadTimeouts;
 	int CreditReadFailed;
+	// A Low Energy link (BT2_OpenLELink): fixed channels, PB flag 00.
+	uint8_t LowEnergy;
 };
 
 struct BTL2CAPPacket
@@ -90,6 +98,15 @@ enum BTHCIResult BT2_OpenDataLinkWithPackets( struct BTL2CAPLink *link, const st
 	const uint8_t *address, const uint8_t *key, uint16_t packetTypes, struct BTHCIError *error );
 enum BTHCIResult BT2_OpenDataLinkWithKey( struct BTL2CAPLink *link, const struct BTACLTransport *transport,
 	const uint8_t *address, const uint8_t *key, struct BTHCIError *error );
+// Connect to a Low Energy peripheral (address most significant byte first,
+// type 0 public or 1 random); timeouts bounds the wait for it in read
+// periods. params, when not NULL: connection interval min and max (1.25 ms
+// units), peripheral latency (events) and supervision timeout (10 ms
+// units); a 0 keeps that one's default.
+enum BTHCIResult BT2_OpenLELink( struct BTL2CAPLink *link, const struct BTACLTransport *transport,
+	const uint8_t *address, uint8_t addressType, uint32_t timeouts, const uint16_t *params,
+	struct BTHCIError *error );
+enum BTHCIResult BT2_CloseLELink( struct BTL2CAPLink *link, enum BTHCIResult previous, struct BTHCIError *error );
 enum BTHCIResult BT2_TestRFCOMMWithKey( const struct BTACLTransport *transport, struct BTRFCOMMTest *test,
 	const uint8_t *key, struct BTHCIError *error );
 
